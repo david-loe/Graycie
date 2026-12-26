@@ -2,7 +2,10 @@ name: Publish release APK
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+\+david-loe'
+      - 'v[0-9]+.[0-9]+.[0-9]+\+david-loe.[0-9]+'
 
 permissions:
   contents: write
