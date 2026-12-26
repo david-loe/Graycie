@@ -23,13 +23,15 @@ class SnoozeNotificationManager(private val context: Context) : SnoozeNotificati
             manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
     }.getOrDefault(false)
 
-    override fun post(packageName: String, reenableManager: Boolean): Boolean {
+    override fun post(reenableManager: Boolean): Boolean {
         if (!isReady()) return false
-        val label = runCatching {
-            context.packageManager.getApplicationLabel(
-                context.packageManager.getApplicationInfo(packageName, 0)
-            ).toString()
-        }.getOrDefault(packageName)
+        return runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification(reenableManager))
+            true
+        }.getOrDefault(false)
+    }
+
+    internal fun buildNotification(reenableManager: Boolean): android.app.Notification {
         val launchPending = PendingIntent.getActivity(
             context,
             LAUNCH_REQUEST_CODE,
@@ -45,28 +47,25 @@ class SnoozeNotificationManager(private val context: Context) : SnoozeNotificati
             resumeIntent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_graycie_a)
             .setContentTitle("Graycie is taking a break")
-            .setContentText("Graycie paused accessibility for $label.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                "Graycie paused its accessibility permission for $label. Restore it when you’re ready to leave the app."
-            ))
+            .setContentText("Accessibility is paused. Resume when you’re ready.")
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(launchPending)
             .addAction(
-                R.drawable.ic_tabler_check_filled,
-                recoveryActionLabel(reenableManager),
-                resumePending,
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_tabler_check_filled,
+                    recoveryActionLabel(reenableManager),
+                    resumePending,
+                ).setAuthenticationRequired(true).build()
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
-        return runCatching {
-            manager.notify(NOTIFICATION_ID, notification)
-            true
-        }.getOrDefault(false)
     }
 
     override fun cancel() = manager.cancel(NOTIFICATION_ID)

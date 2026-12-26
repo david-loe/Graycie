@@ -17,13 +17,21 @@ Two policies are available:
 
 While management is on, Graycie itself stays in color and Home and launcher-hosted Overview stay grayscale. The active Home app cannot be selected.
 
-Opt-in **Auto-snooze** supports apps, such as banking apps, that refuse to run while an accessibility service is enabled. Automatic detection restores the previous Color correction, leaves an ongoing recovery notification, and calls Android's `disableSelf()`. **Open safely** is the reliable path: it disables and confirms accessibility before launching the selected app. Management stays logically enabled until the user explicitly resumes or turns it off.
+Opt-in **Auto-snooze** supports apps, such as banking apps, that refuse to run while an accessibility service is enabled. Automatic detection restores the previous Color correction, leaves an ongoing recovery notification, and calls Android's `disableSelf()`. **Open safely** is the reliable path: it disables and confirms accessibility before launching the selected app. Auto-snooze also works with grayscale off. The prior switch state is preserved through recovery.
+
+## Privacy
+
+With both features off, Graycie subscribes to no window events. Auto-snooze alone listens for window state changes from selected apps. Grayscale needs to detect transitions in both directions, so it inspects window state and package names across apps. The Android accessibility permission remains broad. Graycie does not inspect screen text or log package names, even in debug builds.
+
+The last foreground app stays in memory. Upgrading removes the old preference while keeping your choices, recovery state and saved color correction. The app excludes its settings from Android backup and device transfer. The recovery notification omits the app name, requests local display and requires an unlocked device for recovery. The in-app recovery row still identifies the paused app.
+
+The app uses bundled and system fonts and has no external author link. Copying the setup command places only the ADB command on the system clipboard. Apps opened with **Open safely** and Android system services have their own network behavior.
 
 The app identity is `now.abhi.graycie`. It is intentionally distinct from the former `dev.grayscale.manager` application: uninstall or disable the old app first, install Graycie, grant secure settings again, re-enable accessibility, and configure selections again. Preferences and grants do not transfer between application IDs.
 
 ## Download an APK
 
-- **Stable builds** are available under [GitHub Releases](https://github.com/david-loe/Graycie/releases). Open a release and download `Graycie-vX.Y.Z.apk` from **Assets**.
+- **Stable builds** are available under [GitHub Releases](https://github.com/david-loe/Graycie/releases). Download the signed APK and its matching `.sha256` file from **Assets**. Use `sha256sum -c` with the downloaded checksum file.
 - **Test builds** run on every push to `main`. Sign in to GitHub, open [Build debug APK](https://github.com/david-loe/Graycie/actions/workflows/build.yml), select a successful run and download `Graycie-debug.apk` under **Artifacts**. Downloads last 30 days. Maintainers can also select **Run workflow** to build a branch manually.
 
 GitHub releases, F-Droid builds and debug builds use different signing keys. The debug key can also change between runs. If Android rejects an update because the signatures differ, turn Graycie **OFF** before uninstalling it. Reinstalling clears your settings and requires [device setup](#device-setup) again.
@@ -65,9 +73,11 @@ git tag v1.3.0
 git push origin v1.3.0
 ```
 
-The [release workflow](https://github.com/david-loe/Graycie/actions/workflows/release.yml) runs unit tests, checks the tag against the built APK metadata, signs and verifies the APK, then creates the GitHub release. If a signing secret is missing, add it and re-run the failed job. Debug builds need no secrets.
+The [release workflow](https://github.com/david-loe/Graycie/actions/workflows/release.yml) requires the tagged commit to be on the default branch. It checks the version, tests and inspects the APK, then passes it to a separate signing job. That job verifies the signature and publishes the APK and its SHA-256 checksum. If a signing secret is missing, add it and re-run the failed job. Debug builds need no secrets.
 
 ## Device setup
+
+[Google Play Protect](https://developers.google.com/android/play-protect/warning-dev-guidance) may block a browser download because Graycie declares an accessibility service. This can happen even without internet permission. Keep Play Protect enabled. If the warning appears in error, the distributor can [request a review](https://support.google.com/googleplay/android-developer/contact/protectappeals) with the signed release, package ID and a description of the service. No personal usage logs are needed.
 
 1. Install the app, enable USB debugging, and authorize the computer.
 2. Run the command shown in the setup card:
@@ -101,7 +111,7 @@ When snoozed, press the notification **Resume** action or the in-app **Resume** 
 
 Unmodified Chat Favour Regular, Atkinson Hyperlegible, and the vendored Tabler Filled icons are bundled with their license/readme notices under `app/src/main/assets/licenses/`. Chat Favour is limited to the Home wordmark and lowercase-`a` brand glyph; interface headings use bold Atkinson. Chat Favour and its derived vector are declared as `NonFreeAssets` in the prepared F-Droid metadata because its bundled terms prohibit modification and do not expressly grant raw-font redistribution. Installed applications continue to use their real launcher icons.
 
-The active Home application is resolved with `RoleManager.ROLE_HOME` on API 29+ and default-Home intent resolution on API 26–28. No launcher, assistant, or vendor package is hard-coded. Debug builds log package names and classifier reasons only.
+The active Home application is resolved with `RoleManager.ROLE_HOME` on API 29+ and default-Home intent resolution on API 26–28. No launcher, assistant, or vendor package is hard-coded. Debug and release builds both omit window logs.
 
 ## Verification
 

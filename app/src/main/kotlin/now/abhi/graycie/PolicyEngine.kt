@@ -8,7 +8,6 @@ data class ManagerState(
     val managerEnabled: Boolean = false,
     val policy: Policy = Policy.ONLY_SELECTED,
     val selectedPackages: Set<String> = emptySet(),
-    val lastRecognisedPackage: String? = null,
     val lastAppliedGrayscale: Boolean? = null,
     val error: String? = null,
     val snoozePackages: Set<String> = emptySet(),
@@ -46,6 +45,7 @@ class PolicyEngine(
     private var foregroundTarget: ForegroundTarget? = null
 
     private fun save(next: ManagerState) {
+        if (!next.managerEnabled || next.snoozedForPackage != null) foregroundTarget = null
         if (next == state) return
         state = next
         store.write(next)
@@ -131,14 +131,14 @@ class PolicyEngine(
     fun reportError(message: String) = save(state.copy(error = message))
 
     fun completeResume() {
-        save(state.copy(snoozedForPackage = null, lastRecognisedPackage = null,
+        save(state.copy(snoozedForPackage = null,
             lastAppliedGrayscale = null, error = null))
     }
 
     fun onConnected() {
-        // Persisted foreground and applied state cannot be trusted after reconnect/restart.
+        // Foreground and applied state cannot be trusted after reconnect/restart.
         foregroundTarget = null
-        save(state.copy(lastRecognisedPackage = null, lastAppliedGrayscale = null))
+        save(state.copy(lastAppliedGrayscale = null))
         checkPrerequisites()
         if (!state.managerEnabled && settings.hasPermission()) releaseGrayscale()
     }
@@ -146,34 +146,27 @@ class PolicyEngine(
     fun onForeground(packageName: String, isLaunchable: Boolean) {
         // Check before deduplication so revocation is caught even for repeated events.
         checkPrerequisites()
+        if (!state.managerEnabled || state.snoozedForPackage != null) return
         if (packageName != ownPackage && !isLaunchable) return
         val target = ForegroundTarget.App(packageName)
         if (target == foregroundTarget) return
         foregroundTarget = target
-        if (packageName != state.lastRecognisedPackage) {
-            save(state.copy(lastRecognisedPackage = packageName))
-        }
         evaluate()
     }
 
     fun onHome(packageName: String?) {
         checkPrerequisites()
+        if (!state.managerEnabled || state.snoozedForPackage != null) return
         val target = ForegroundTarget.Home(packageName)
         if (target == foregroundTarget) return
         foregroundTarget = target
-        if (packageName != null && packageName != state.lastRecognisedPackage) {
-            save(state.copy(lastRecognisedPackage = packageName))
-        }
         evaluate()
     }
 
     fun onDisconnected() {
         foregroundTarget = null
-        if (state.snoozedForPackage != null) {
-            save(state.copy(lastRecognisedPackage = null))
-            return
-        }
-        save(state.copy(managerEnabled = false, lastRecognisedPackage = null))
+        if (state.snoozedForPackage != null) return
+        save(state.copy(managerEnabled = false))
         releaseGrayscale()
     }
 

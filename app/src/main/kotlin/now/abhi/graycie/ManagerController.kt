@@ -7,12 +7,14 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +26,6 @@ data class ManagerSnapshot(
     val managerEnabled: Boolean,
     val policy: Policy,
     val selectedPackages: Set<String>,
-    val lastRecognisedPackage: String?,
     val lastAppliedGrayscale: Boolean?,
     val error: String?,
     val snoozePackages: Set<String> = emptySet(),
@@ -48,8 +49,15 @@ interface ManagerStateSource {
     fun refreshPrerequisites()
 }
 
+// Only remove the legacy foreground identity. Keep user rules and pending recovery.
+internal fun SharedPreferences.removeLegacyForeground() {
+    if (contains("lastRecognisedPackage")) edit { remove("lastRecognisedPackage") }
+}
+
 class ManagerController private constructor(private val context: Context) : ManagerStateSource {
     private val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    init { preferences.removeLegacyForeground() }
+
     private val _snapshots = MutableStateFlow(emptySnapshot(context.packageName))
     override val snapshots: StateFlow<ManagerSnapshot> = _snapshots.asStateFlow()
 
@@ -87,7 +95,6 @@ class ManagerController private constructor(private val context: Context) : Mana
             selectedPackages = preferences.getStringSet("selectedPackages", emptySet())!!.toSet(),
             snoozePackages = preferences.getStringSet("snoozePackages", emptySet())!!.toSet(),
             snoozedForPackage = preferences.getString("snoozedForPackage", null),
-            lastRecognisedPackage = preferences.getString("lastRecognisedPackage", null),
             lastAppliedGrayscale = if (preferences.contains("lastAppliedGrayscale"))
                 preferences.getBoolean("lastAppliedGrayscale", false) else null,
             error = preferences.getString("error", null),
@@ -107,7 +114,6 @@ class ManagerController private constructor(private val context: Context) : Mana
                 putStringSet("selectedPackages", state.selectedPackages.toSet())
                 putStringSet("snoozePackages", state.snoozePackages.toSet())
                 putString("snoozedForPackage", state.snoozedForPackage)
-                putString("lastRecognisedPackage", state.lastRecognisedPackage)
                 putString("error", state.error)
                 state.lastAppliedGrayscale?.let { putBoolean("lastAppliedGrayscale", it) }
                     ?: remove("lastAppliedGrayscale")
@@ -231,7 +237,6 @@ class ManagerController private constructor(private val context: Context) : Mana
             snoozedForPackage = state.snoozedForPackage,
             status = status,
             notificationReady = notifications.isReady(),
-            lastRecognisedPackage = state.lastRecognisedPackage,
             lastAppliedGrayscale = state.lastAppliedGrayscale,
             error = state.error,
         )
@@ -270,7 +275,7 @@ class ManagerController private constructor(private val context: Context) : Mana
         @Volatile private var instance: ManagerController? = null
 
         private fun emptySnapshot(packageName: String) = ManagerSnapshot(
-            packageName, false, false, false, Policy.ONLY_SELECTED, emptySet(), null, null, null
+            packageName, false, false, false, Policy.ONLY_SELECTED, emptySet(), null, null
         )
 
         private val RESUME_TOKEN = Any()

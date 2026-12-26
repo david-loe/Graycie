@@ -9,8 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -28,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -238,26 +237,13 @@ class ManagerScreenTest {
         compose.onNodeWithTag("snooze-explanation").assertExists()
     }
 
-    @Test fun authorNameAloneOpensAuthorUriAndFooterIsHomeOnly() {
-        val opened = mutableListOf<String>()
-        compose.setContent {
-            CompositionLocalProvider(LocalUriHandler provides object : UriHandler {
-                override fun openUri(uri: String) { opened += uri }
-            }) {
-                GraycieTheme {
-                    ManagerContent(
-                        state = ManagerUiState(snapshot(), emptyList(), loadingApps = false),
-                        setQuery = {}, setEnabled = {}, setPolicy = {}, togglePackage = { _, _ -> },
-                        refresh = {}, refreshApps = {}, openAccessibilitySettings = {},
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText("Made to just work, by ").assertHasNoClickAction()
-        compose.onNodeWithTag("author-link").performClick()
-        assertEquals(listOf("https://abhi.now"), opened)
+    @Test fun homeCreditHasNoExternalAction() {
+        setContent(snapshot())
+        compose.onNodeWithTag("home-screen").performScrollToKey("author")
+        compose.onNodeWithText("Abhigyan Trips").assertHasNoClickAction()
+        compose.onNodeWithTag("home-screen").performScrollToKey("grayscale-control")
         compose.onNodeWithTag("feature-grayscale").performScrollTo().performClick()
-        compose.onNodeWithTag("author-link").assertDoesNotExist()
+        compose.onNodeWithText("Abhigyan Trips").assertDoesNotExist()
     }
 
     @Test fun ownAppAndHomeAreDisabled() {
@@ -319,7 +305,7 @@ class ManagerScreenTest {
         selected: Set<String> = emptySet(),
     ) = ManagerSnapshot(
         "now.abhi.graycie", permission, service, false, Policy.ONLY_SELECTED,
-        selected, null, null, null,
+        selected, null, null,
     )
 
     private fun app(label: String, packageName: String, home: Boolean = false) =

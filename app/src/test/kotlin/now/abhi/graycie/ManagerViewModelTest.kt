@@ -76,13 +76,25 @@ class ManagerViewModelTest {
         )
     }
 
-    @Test fun resumeRefreshesPrerequisitesAndApps() = runTest(dispatcher) {
+    @Test fun onlyVisibleCatalogLoadsAndRetainsApps() = runTest(dispatcher) {
         var loads = 0
-        val viewModel = ManagerViewModel(source, { loads++; emptyList() }, dispatcher)
+        val viewModel = ManagerViewModel(source, { loads++; listOf(app("Example", "test.example")) }, dispatcher)
         viewModel.onResume()
         advanceUntilIdle()
         assertEquals(1, source.refreshes)
+        assertEquals(0, loads)
+        viewModel.setCatalogVisible(true)
+        advanceUntilIdle()
         assertEquals(1, loads)
+        assertEquals(1, viewModel.uiState.value.apps.size)
+        viewModel.onResume()
+        advanceUntilIdle()
+        assertEquals(2, loads)
+        viewModel.setCatalogVisible(false)
+        viewModel.onResume()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.apps.isEmpty())
+        assertEquals(2, loads)
     }
 
     @Test fun mutationFailureIsTransientUiError() = runTest(dispatcher) {
@@ -138,7 +150,7 @@ class ManagerViewModelTest {
         companion object {
             fun snapshot() = ManagerSnapshot(
                 "now.abhi.graycie", true, true, false, Policy.ONLY_SELECTED,
-                emptySet(), null, null, null,
+                emptySet(), null, null,
             )
         }
     }

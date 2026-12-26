@@ -5,16 +5,40 @@
 Use JDK 17 and run from the repository root:
 
 ```sh
-./gradlew lint testDebugUnitTest assembleDebug assembleRelease
+gradle lint testDebugUnitTest assembleDebug assembleDebugAndroidTest
+gradle -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false lintRelease testReleaseUnitTest assembleRelease
 ```
 
 With an emulator or device available:
 
 ```sh
-./gradlew connectedDebugAndroidTest
+gradle connectedDebugAndroidTest
 ```
 
-JVM tests cover snooze transitions, duplicate events/disconnects, notification gating, cleanup failure, safe-launch ordering, reconnect-only recovery, and enabled-accessibility-list parsing/preservation. Compose coverage includes the minimal Home hierarchy and rainbow/desaturated ON/OFF wordmark, feature navigation/back, disabled Night Light, Setup routing and information block, the Home-only author link, policy mapping, Auto-snooze snackbars, safe launch, inline recovery UI, search, and narrow 200% text scrollability. Notification instrumentation verifies that Resume is an explicit receiver action rather than an activity launch and routes to direct recovery.
+JVM tests cover snooze transitions, duplicate events/disconnects, notification gating, cleanup failure, safe-launch ordering, reconnect-only recovery, and enabled-accessibility-list parsing/preservation. Compose coverage includes the minimal Home hierarchy and rainbow/desaturated ON/OFF wordmark, feature navigation/back, disabled Night Light, Setup routing and information block, the non-interactive Home credit, policy mapping, Auto-snooze snackbars, safe launch, inline recovery UI, search, and narrow 200% text scrollability. Instrumentation checks the private recovery intent, local notification flags, preference migration and window filter transitions. JVM tests check that a locked device cannot resume via the receiver.
+
+## Privacy regression checks
+
+Use Python 3.10+ and Android Build Tools 36.0.0. The checks read the compiled manifest and backup XML in each APK.
+
+```sh
+export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+python3 scripts/test_check_apk.py
+python3 scripts/check_apk.py debug app/build/outputs/apk/debug/app-debug.apk
+python3 scripts/check_apk.py release app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+Use synthetic app selections on a test device. Keep traffic captures and logs local. On a Pixel 8a and Android 12, repeat with connectivity disabled and enabled.
+
+| Scenario | Expected |
+|---|---|
+| Update during a pause with the same signing key | Old foreground key disappears. Rules, paused app and correction recovery survive |
+| Both features off, including immediately after switching off | No pending window reads. No app catalog on Home or Setup |
+| Only Auto-snooze configured | Only configured packages trigger recovery. No interactive windows or app catalog are requested by the service |
+| Switch between apps with identical color rules | No preference write for the new foreground identity and no package logs |
+| Locked device and paired wearable | Notification contains no package or label. Check local-only and secret visibility flags. Recovery requires unlock |
+| Cold start, navigation, pause, recovery and restart | No app-UID network traffic or browser launch. Separately check system font requests and notification mirroring |
+| Older Android version with emoji in app labels | Verify system font fallback and readability without downloadable emoji initialization |
 
 ## Device setup
 
@@ -87,4 +111,4 @@ Force-stop is distinct from dismissing the activity and Android may skip service
 adb shell settings put secure accessibility_display_daltonizer_enabled 0
 ```
 
-Run device coverage on API 26, API 33, and the current target API. Press each notification recovery variant while Graycie is closed and verify the activity is not required, service reconnection completes, the previous master state is preserved, and the notification disappears only after connection. Exercise refusal and the eight-second timeout and confirm recovery remains. Validate at least one affected banking app with the manager both on and off, and record whether automatic detection succeeds before its compatibility check or requires retry. Acceptance always requires Open safely to remove this service before the banking activity becomes foreground. Also revoke notification permission, disable the recovery channel, reboot while snoozed, and replace the Graycie package while recovery is pending.
+Run device coverage on API 26, API 31, API 33, and the current target API. Press each notification recovery variant while Graycie is closed and verify the activity is not required, service reconnection completes, the previous master state is preserved, and the notification disappears only after connection. Exercise refusal and the eight-second timeout and confirm recovery remains. Validate at least one affected banking app with the manager both on and off, and record whether automatic detection succeeds before its compatibility check or requires retry. Acceptance always requires Open safely to remove this service before the banking activity becomes foreground. Also revoke notification permission, disable the recovery channel, reboot while snoozed, and replace the Graycie package while recovery is pending.

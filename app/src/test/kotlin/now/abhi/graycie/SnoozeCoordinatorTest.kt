@@ -23,7 +23,7 @@ class SnoozeCoordinatorTest {
         var cancels = 0
         var lastReenableManager: Boolean? = null
         override fun isReady() = ready
-        override fun post(packageName: String, reenableManager: Boolean): Boolean {
+        override fun post(reenableManager: Boolean): Boolean {
             posts++
             lastReenableManager = reenableManager
             order += "notification"

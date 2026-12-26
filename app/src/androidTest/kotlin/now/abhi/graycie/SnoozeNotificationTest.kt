@@ -1,10 +1,12 @@
 package now.abhi.graycie
 
+import android.app.Notification
 import android.app.NotificationManager
-import android.content.Intent
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SnoozeNotificationTest {
@@ -27,19 +29,14 @@ class SnoozeNotificationTest {
         assertNotEquals(MainActivity::class.java.name, intent.component?.className)
     }
 
-    @Test fun recoveryActionRoutesToDirectResume() {
-        var resumed = 0
-        var reposted = 0
-        routeRecoveryAction(
-            SnoozeNotificationManager.ACTION_RESUME,
-            resume = { resumed++ },
-            repost = { reposted++ },
-        )
-        assertEquals(1, resumed)
-        assertEquals(0, reposted)
-
-        routeRecoveryAction(Intent.ACTION_BOOT_COMPLETED, { resumed++ }, { reposted++ })
-        assertEquals(1, reposted)
+    @Test fun notificationIsLocalAndDoesNotIdentifyThePausedApp() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val notification = SnoozeNotificationManager(context).buildNotification(true)
+        assertTrue(notification.flags and Notification.FLAG_LOCAL_ONLY != 0)
+        assertEquals(Notification.VISIBILITY_SECRET, notification.visibility)
+        assertEquals("Accessibility is paused. Resume when you’re ready.",
+            notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        if (Build.VERSION.SDK_INT >= 31) assertTrue(notification.actions.single().isAuthenticationRequired)
     }
 
     @Test fun recoveryActionReflectsThePreSnoozeManagerState() {

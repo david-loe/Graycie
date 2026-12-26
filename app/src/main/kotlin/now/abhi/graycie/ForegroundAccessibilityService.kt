@@ -1,24 +1,58 @@
 package now.abhi.graycie
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.UserHandle
-import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+internal sealed interface WindowMonitoring {
+    data object Off : WindowMonitoring
+    data class SnoozeOnly(val packages: Set<String>) : WindowMonitoring
+    data object Grayscale : WindowMonitoring
+}
+
+internal fun ManagerSnapshot.windowMonitoring(): WindowMonitoring = when {
+    snoozedForPackage != null -> WindowMonitoring.Off
+    managerEnabled -> WindowMonitoring.Grayscale
+    snoozePackages.isNotEmpty() -> WindowMonitoring.SnoozeOnly(snoozePackages)
+    else -> WindowMonitoring.Off
+}
+
+internal fun AccessibilityServiceInfo.applyMonitoring(mode: WindowMonitoring) {
+    flags = flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS.inv()
+    packageNames = null
+    eventTypes = when (mode) {
+        WindowMonitoring.Off -> 0
+        is WindowMonitoring.SnoozeOnly -> {
+            packageNames = mode.packages.toTypedArray()
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        }
+        WindowMonitoring.Grayscale -> {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        }
+    }
+}
 
 class ForegroundAccessibilityService : AccessibilityService() {
+    private var monitoring: WindowMonitoring? = null
+    private var subscription: Job? = null
     private val controller by lazy { ManagerController.get(this) }
     private val launcherApps by lazy { getSystemService(LauncherApps::class.java) }
     private val classifier = ForegroundWindowClassifier()
     private val stabilizer = TransitionStabilizer()
     private val handler = Handler(Looper.getMainLooper())
     private var launchablePackages = emptySet<String>()
-    private var homePackages = emptySet<String>()
     private var callbackRegistered = false
     private var eventGeneration = 0L
     private var transitionStartedAt = 0L
@@ -32,32 +66,63 @@ class ForegroundAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshPackages() {
-        launchablePackages = AppCatalog(this).packageNames() + packageName
-        homePackages = controller.activeHomePackages()
+        if (monitoring == WindowMonitoring.Grayscale) {
+            launchablePackages = AppCatalog(this).packageNames() + packageName
+        }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        refreshPackages()
-        if (!callbackRegistered) {
+        subscription?.cancel()
+        cancelChecks()
+        stopCatalog()
+        monitoring = null
+        controller.onServiceConnected()
+        subscription = CoroutineScope(Dispatchers.Main.immediate).launch {
+            controller.snapshots.collect { configure(it.windowMonitoring()) }
+        }
+    }
+
+    private fun configure(next: WindowMonitoring) {
+        if (monitoring == next) return
+        val info = serviceInfo ?: return
+        cancelChecks()
+        monitoring = next
+        info.applyMonitoring(next)
+        serviceInfo = info
+        if (next == WindowMonitoring.Grayscale) {
             launcherApps.registerCallback(packagesChanged, handler)
             callbackRegistered = true
+            refreshPackages()
+            // Enabling may not produce a window event for the already visible app.
+            requestCheck()
+        } else {
+            stopCatalog()
         }
-        controller.onServiceConnected()
+    }
+
+    private fun stopCatalog() {
+        if (callbackRegistered) launcherApps.unregisterCallback(packagesChanged)
+        callbackRegistered = false
+        launchablePackages = emptySet()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        event ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val eventPackage = event.packageName?.toString()
-            if (eventPackage != null && controller.automaticSnooze(eventPackage) { disableSelf() }) {
-                cancelChecks()
-                return
+        val mode = monitoring ?: return
+        if (event == null || mode == WindowMonitoring.Off) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString()
+                if (mode is WindowMonitoring.SnoozeOnly && pkg !in mode.packages) return
+                if (pkg != null && controller.automaticSnooze(pkg) { disableSelf() }) return
             }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> Unit
+            else -> return
         }
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) return
+        if (monitoring == WindowMonitoring.Grayscale) requestCheck()
+    }
+
+    private fun requestCheck() {
         eventGeneration++
         val generation = eventGeneration
         transitionStartedAt = SystemClock.uptimeMillis() + SETTLE_DELAY_MS
@@ -67,9 +132,9 @@ class ForegroundAccessibilityService : AccessibilityService() {
     }
 
     private fun classifyForeground(generation: Long) {
-        if (generation != eventGeneration) return
+        if (generation != eventGeneration || monitoring != WindowMonitoring.Grayscale) return
         // The default Home app can change without its package being added, removed, or updated.
-        homePackages = controller.activeHomePackages()
+        val homePackages = controller.activeHomePackages()
         val elapsed = (SystemClock.uptimeMillis() - transitionStartedAt).coerceAtLeast(0)
         val classification = classifier.classify(
             windows = windows.map { it.toMetadata() },
@@ -77,10 +142,6 @@ class ForegroundAccessibilityService : AccessibilityService() {
             homePackages = homePackages,
             retryExpired = stabilizer.retryExpired(elapsed),
         )
-        if (BuildConfig.DEBUG) {
-            val packages = windows.mapNotNull { it.root?.packageName?.toString() }.distinct()
-            Log.d(TAG, "windows=$packages classification=${classification.javaClass.simpleName} reason=${classification.reason}")
-        }
         when (stabilizer.action(classification, elapsed)) {
             TransitionAction.Apply -> {
                 when (classification) {
@@ -111,16 +172,22 @@ class ForegroundAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cancelChecks()
-        controller.onServiceDisconnected()
+        disconnect()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        cancelChecks()
-        controller.onServiceDisconnected()
-        if (callbackRegistered) launcherApps.unregisterCallback(packagesChanged)
+        disconnect()
         super.onDestroy()
+    }
+
+    private fun disconnect() {
+        subscription?.cancel() ?: return
+        subscription = null
+        monitoring = null
+        cancelChecks()
+        stopCatalog()
+        controller.onServiceDisconnected()
     }
 
     private fun cancelChecks() {
@@ -138,7 +205,6 @@ class ForegroundAccessibilityService : AccessibilityService() {
     }
 
     private companion object {
-        const val TAG = "GrayscaleWindows"
         const val SETTLE_DELAY_MS = 250L
         val RECHECK_TOKEN = Any()
     }

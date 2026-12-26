@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +52,7 @@ class ManagerViewModel internal constructor(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ManagerUiState())
     val uiState: StateFlow<ManagerUiState> = _uiState.asStateFlow()
+    private var catalogVisible = false
     private var loadGeneration = 0
     private var loadJob: Job? = null
 
@@ -63,7 +66,20 @@ class ManagerViewModel internal constructor(
 
     fun onResume() {
         mutate { controller.refreshPrerequisites() }
-        loadApps()
+        if (catalogVisible) loadApps()
+    }
+
+    fun setCatalogVisible(visible: Boolean) {
+        if (catalogVisible == visible) return
+        catalogVisible = visible
+        if (visible) {
+            loadApps()
+        } else {
+            loadGeneration++
+            loadJob?.cancel()
+            loadJob = null
+            _uiState.update { it.copy(apps = emptyList(), query = "", loadingApps = true, appsError = null) }
+        }
     }
 
     fun loadApps() {
@@ -128,6 +144,7 @@ class ManagerViewModel internal constructor(
                     val controller = ManagerController.get(application)
                     return ManagerViewModel(controller, {
                         AppCatalog(application).apps().map { app ->
+                            currentCoroutineContext().ensureActive()
                             InstalledApp(app.packageName, app.label, app.icon.toBitmap(), app.isHome)
                         }
                     }) as T

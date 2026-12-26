@@ -4,7 +4,7 @@ enum class ManagerStatus { DISABLED, ACTIVE, SNOOZING, SNOOZED, RESUMING }
 
 interface SnoozeNotifications {
     fun isReady(): Boolean
-    fun post(packageName: String, reenableManager: Boolean): Boolean
+    fun post(reenableManager: Boolean): Boolean
     fun cancel()
 }
 
@@ -29,7 +29,7 @@ class SnoozeCoordinator(
         phaseChanged(ManagerStatus.SNOOZING)
         if (!engine.prepareSnooze(packageName)) return finishSnoozed(false)
         // Recovery must exist before the service removes its own access.
-        if (!postRecovery(packageName)) {
+        if (!postRecovery()) {
             engine.abortSnooze(NOTIFICATION_ERROR)
             phaseChanged(ManagerStatus.ACTIVE)
             return false
@@ -48,7 +48,7 @@ class SnoozeCoordinator(
         }
         phaseChanged(ManagerStatus.SNOOZING)
         if (!engine.prepareSnooze(packageName)) return finishSnoozed(false)
-        if (!postRecovery(packageName)) {
+        if (!postRecovery()) {
             engine.abortSnooze(NOTIFICATION_ERROR)
             phaseChanged(ManagerStatus.ACTIVE)
             return false
@@ -116,10 +116,10 @@ class SnoozeCoordinator(
         phaseChanged(ManagerStatus.DISABLED)
     }
 
-    fun repostRecovery(): Boolean = engine.state.snoozedForPackage?.let(::postRecovery) ?: false
+    fun repostRecovery(): Boolean = engine.state.snoozedForPackage != null && postRecovery()
 
-    private fun postRecovery(packageName: String): Boolean = runCatching {
-        notifications.post(packageName, reenableManager = engine.state.managerEnabled)
+    private fun postRecovery(): Boolean = runCatching {
+        notifications.post(reenableManager = engine.state.managerEnabled)
     }.getOrDefault(false)
 
     private fun resumeFailed(message: String): Boolean {

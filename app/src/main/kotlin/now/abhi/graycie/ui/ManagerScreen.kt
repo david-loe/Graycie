@@ -67,6 +67,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,7 +91,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -113,7 +114,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import now.abhi.graycie.InstalledApp
 import now.abhi.graycie.ManagerSnapshot
 import now.abhi.graycie.ManagerStatus
@@ -170,6 +173,7 @@ fun ManagerScreen(
         resumeFromSnooze = viewModel::resumeFromSnooze,
         refresh = viewModel::onResume,
         refreshApps = viewModel::loadApps,
+        setCatalogVisible = viewModel::setCatalogVisible,
         openAccessibilitySettings = openAccessibilitySettings,
     )
 }
@@ -187,11 +191,18 @@ fun ManagerContent(
     refresh: () -> Unit,
     refreshApps: () -> Unit,
     openAccessibilitySettings: () -> Unit,
+    setCatalogVisible: (Boolean) -> Unit = {},
 ) {
     var destinationName by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var movingForward by remember { mutableStateOf(true) }
     var pendingSnooze by remember { mutableStateOf<InstalledApp?>(null) }
     val destination = runCatching { Destination.valueOf(destinationName) }.getOrDefault(Destination.HOME)
+    if (destination == Destination.GRAYSCALE_CONTROL || destination == Destination.AUTO_SNOOZE_APPS) {
+        DisposableEffect(Unit) {
+            setCatalogVisible(true)
+            onDispose { setCatalogVisible(false) }
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -581,7 +592,16 @@ private fun SnoozeRecoveryRow(
     resume: () -> Unit,
 ) {
     val packageName = manager.snoozedForPackage ?: return
-    val label = apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+    val context = LocalContext.current
+    val knownLabel = apps.firstOrNull { it.packageName == packageName }?.label
+    val label by produceState(knownLabel ?: packageName, packageName, knownLabel) {
+        value = knownLabel ?: withContext(Dispatchers.IO) {
+            runCatching {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+            }.getOrDefault(packageName)
+        }
+    }
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(GraycieAmber.copy(alpha = 0.12f))
@@ -718,13 +738,10 @@ private fun AuthorFooter() {
         horizontalArrangement = Arrangement.Center,
     ) {
         Text("Made to just work, by ", style = MaterialTheme.typography.bodySmall, color = GraycieMuted)
-        val uriHandler = LocalUriHandler.current
         Text(
             "Abhigyan Trips",
             style = MaterialTheme.typography.bodySmall,
             color = GraycieAmberSoft,
-            modifier = Modifier.clickable(role = Role.Button) { uriHandler.openUri("https://abhi.now") }
-                .testTag("author-link"),
         )
         Text(".", style = MaterialTheme.typography.bodySmall, color = GraycieMuted)
     }
@@ -1116,7 +1133,7 @@ private fun SetupScreen(
                 ready = manager.serviceEnabled,
             ) {
                 Text(
-                    "Graycie uses only the foreground app name. It does not read screen content, perform gestures, or send data. Enable Graycie under installed apps in Accessibility settings.",
+                    "Graycie uses package names and window state to detect app changes locally. It never reads screen text or performs gestures. With grayscale off, only selected Auto-snooze apps are monitored. Enable Graycie in Accessibility settings.",
                     color = GraycieMuted,
                 )
                 Spacer(Modifier.height(14.dp))

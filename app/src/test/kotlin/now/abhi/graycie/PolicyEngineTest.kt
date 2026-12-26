@@ -5,8 +5,9 @@ import org.junit.Test
 
 class PolicyEngineTest {
     private class Store(var saved: ManagerState = ManagerState()) : StateStore {
+        var writes = 0
         override fun read() = saved
-        override fun write(state: ManagerState) { saved = state }
+        override fun write(state: ManagerState) { writes++; saved = state }
     }
     private class Settings : GrayscaleSettings {
         var permission = true
@@ -49,9 +50,10 @@ class PolicyEngineTest {
         engine.onForeground("selected", true)
         engine.onForeground("keyboard", false)
         engine.onForeground("system.ui", false)
+        val writes = store.writes
         engine.onForeground("also.selected", true)
         assertEquals(listOf(true), settings.writes)
-        assertEquals("also.selected", engine.state.lastRecognisedPackage)
+        assertEquals(writes, store.writes)
         engine.onForeground("launcher", true)
         engine.onForeground("selected", true)
         assertEquals(listOf(true, false, true), settings.writes)
@@ -63,7 +65,6 @@ class PolicyEngineTest {
         engine.onHome("launcher")
         engine.setPolicy(Policy.EXCEPT_SELECTED)
         assertEquals(listOf(false, true), settings.writes)
-        assertEquals("launcher", engine.state.lastRecognisedPackage)
     }
 
     @Test fun returningFromHomeReappliesTheSameApp() {
@@ -161,7 +162,6 @@ class PolicyEngineTest {
         assertTrue(restarted.state.managerEnabled)
         assertEquals(Policy.EXCEPT_SELECTED, restarted.state.policy)
         assertEquals(setOf("selected", "also.selected"), restarted.state.selectedPackages)
-        assertNull(restarted.state.lastRecognisedPackage)
         assertEquals(listOf(true), settings.writes)
         restarted.onForeground("selected", true)
         assertEquals(listOf(true, false), settings.writes)
@@ -211,11 +211,14 @@ class PolicyEngineTest {
         assertTrue(engine.state.managerEnabled)
     }
 
-    @Test fun reenableInColorAppReacquiresSettingsAfterRelease() {
+    @Test fun reenableWaitsForFreshWindowAndIgnoresEventsWhileOff() {
         start()
         engine.onForeground("other", true)
         engine.setEnabled(false)
+        engine.onForeground("selected", true)
         engine.setEnabled(true)
+        assertEquals(listOf(false), settings.writes)
+        engine.onForeground("other", true)
         assertEquals(listOf(false, false), settings.writes)
         assertEquals(1, settings.releases)
     }
