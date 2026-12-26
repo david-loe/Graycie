@@ -11,8 +11,8 @@ android {
         applicationId = "now.abhi.graycie"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3.0+david-loe.1"
+        versionCode = 6
+        versionName = "1.3.0+david-loe.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -1,6 +1,6 @@
 # Graycie lokal betreiben
 
-Umsetzung auf Basis von `2bb9943`. Die Häkchen kennzeichnen Änderungen im Projekt. Die [Geräteprüfungen](TESTING.md#privacy-regression-checks) und der signierte GitHub-Release stehen aus.
+Umsetzung für `1.3.0+david-loe.2` auf Basis von `2bb9943`. Die Häkchen kennzeichnen Änderungen im Projekt. Die [Geräteprüfungen](TESTING.md#privacy-regression-checks) und der signierte GitHub-Release stehen aus.
 
 ## 1. App-Nutzung privat halten
 

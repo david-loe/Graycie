@@ -31,7 +31,7 @@ The app identity is `now.abhi.graycie`. It is intentionally distinct from the fo
 
 ## Download an APK
 
-- **Stable builds** are available under [GitHub Releases](https://github.com/david-loe/Graycie/releases). Download the signed APK and its matching `.sha256` file from **Assets**. Use `sha256sum -c` with the downloaded checksum file.
+- **Stable builds** are available under [GitHub Releases](https://github.com/david-loe/Graycie/releases). Download the signed APK and its matching `.sha256` file from **Assets**. For this version, run `sha256sum -c Graycie-v1.3.0+david-loe.2.apk.sha256` in the download directory.
 - **Test builds** run on every push to `main`. Sign in to GitHub, open [Build debug APK](https://github.com/david-loe/Graycie/actions/workflows/build.yml), select a successful run and download `Graycie-debug.apk` under **Artifacts**. Downloads last 30 days. Maintainers can also select **Run workflow** to build a branch manually.
 
 GitHub releases, F-Droid builds and debug builds use different signing keys. The debug key can also change between runs. If Android rejects an update because the signatures differ, turn Graycie **OFF** before uninstalling it. Reinstalling clears your settings and requires [device setup](#device-setup) again.
@@ -45,7 +45,7 @@ gradle :app:assembleDebug
 gradle :app:installDebug
 ```
 
-The project uses Gradle 9.3.1, AGP 9.1.1 with built-in Kotlin, Kotlin/Compose compiler plugin 2.4.0, Compose BOM 2026.08.00, `compileSdk 37`, `targetSdk 36`, and `minSdk 26`. Gradle produces an unsigned release APK for F-Droid. GitHub Actions signs a separate copy for GitHub Releases. Version 1.3.0 has version code 4.
+The project uses Gradle 9.3.1, AGP 9.1.1 with built-in Kotlin, Kotlin/Compose compiler plugin 2.4.0, Compose BOM 2026.08.00, `compileSdk 37`, `targetSdk 36`, and `minSdk 26`. Gradle produces an unsigned release APK for F-Droid. GitHub Actions signs a separate copy for GitHub Releases. Version `1.3.0+david-loe.2` has version code 6.
 
 ### Publish a GitHub release
 
@@ -66,11 +66,11 @@ Keep a secure backup of the keystore and passwords. The Base64 output contains t
 | `KEY_ALIAS` | Key alias (`graycie` in the example) |
 | `KEY_PASSWORD` | Key password, or the keystore password if you accepted the default |
 
-Set `versionName` and increment `versionCode` in `app/build.gradle.kts` for each update. Commit and push the changes, then tag that commit with the matching version. For example, for version 1.3.0 run
+Set `versionName` and increment `versionCode` in `app/build.gradle.kts` for each update. Commit and push the changes, then tag that commit with the matching version. For example, for version `1.3.0+david-loe.2` run
 
 ```sh
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.3.0+david-loe.2
+git push origin v1.3.0+david-loe.2
 ```
 
 The [release workflow](https://github.com/david-loe/Graycie/actions/workflows/release.yml) requires the tagged commit to be on the default branch. It checks the version, tests and inspects the APK, then passes it to a separate signing job. That job verifies the signature and publishes the APK and its SHA-256 checksum. If a signing secret is missing, add it and re-run the failed job. Debug builds need no secrets.
