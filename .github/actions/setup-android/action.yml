@@ -1,0 +1,21 @@
+name: Set up Android build
+description: Set up Java, Gradle and the Android SDK for Graycie
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+      with:
+        gradle-version: '9.3.1'
+
+    - name: Ensure Android SDK 37 and Build Tools are available
+      shell: bash
+      run: |
+        if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+        fi
+        echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"

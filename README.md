@@ -21,16 +21,51 @@ Opt-in **Auto-snooze** supports apps, such as banking apps, that refuse to run w
 
 The app identity is `now.abhi.graycie`. It is intentionally distinct from the former `dev.grayscale.manager` application: uninstall or disable the old app first, install Graycie, grant secure settings again, re-enable accessibility, and configure selections again. Preferences and grants do not transfer between application IDs.
 
+## Download an APK
+
+- **Stable builds** are available under [GitHub Releases](https://github.com/david-loe/Graycie/releases). Open a release and download `Graycie-vX.Y.Z.apk` from **Assets**.
+- **Test builds** run on every push to `main`. Sign in to GitHub, open [Build debug APK](https://github.com/david-loe/Graycie/actions/workflows/build.yml), select a successful run and download `Graycie-debug.apk` under **Artifacts**. Downloads last 30 days. Maintainers can also select **Run workflow** to build a branch manually.
+
+GitHub releases, F-Droid builds and debug builds use different signing keys. The debug key can also change between runs. If Android rejects an update because the signatures differ, turn Graycie **OFF** before uninstalling it. Reinstalling clears your settings and requires [device setup](#device-setup) again.
+
 ## Build
 
-Requirements are JDK 17 and an Android SDK with API 37 installed. Set only `sdk.dir` in the machine-local `local.properties` file.
+Install JDK 17, Gradle 9.3.1 and the Android SDK with API 37 (`platforms;android-37.0`) and Build Tools 36.0.0. Set `ANDROID_HOME` or specify `sdk.dir` in the machine-local `local.properties` file.
 
 ```sh
-./gradlew :app:assembleDebug
-./gradlew :app:installDebug
+gradle :app:assembleDebug
+gradle :app:installDebug
 ```
 
-The project uses Gradle 9.3.1, AGP 9.1.1 with built-in Kotlin, Kotlin/Compose compiler plugin 2.4.0, Compose BOM 2026.08.00, `compileSdk 37`, `targetSdk 36`, and `minSdk 26`. Release APKs are intentionally unsigned; F-Droid applies its own signing key. Version 1.3.0 has version code 4.
+The project uses Gradle 9.3.1, AGP 9.1.1 with built-in Kotlin, Kotlin/Compose compiler plugin 2.4.0, Compose BOM 2026.08.00, `compileSdk 37`, `targetSdk 36`, and `minSdk 26`. Gradle produces an unsigned release APK for F-Droid. GitHub Actions signs a separate copy for GitHub Releases. Version 1.3.0 has version code 4.
+
+### Publish a GitHub release
+
+Reuse the existing GitHub release key for updates. For the first release, you can create a key outside the repository with JDK 17 and encode the keystore for GitHub on Linux or macOS.
+
+```sh
+keytool -genkeypair -storetype JKS -keystore "$HOME/graycie-release.jks" \
+  -alias graycie -keyalg RSA -keysize 3072 -validity 10000
+base64 < "$HOME/graycie-release.jks" | tr -d '\n'
+```
+
+Keep a secure backup of the keystore and passwords. The Base64 output contains the private keystore. Keep it out of commits, issues and logs. In **Settings → Secrets and variables → Actions**, add these repository secrets.
+
+| Secret | Value |
+| --- | --- |
+| `KEYSTORE_BASE64` | Complete single-line Base64 output |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_ALIAS` | Key alias (`graycie` in the example) |
+| `KEY_PASSWORD` | Key password, or the keystore password if you accepted the default |
+
+Set `versionName` and increment `versionCode` in `app/build.gradle.kts` for each update. Commit and push the changes, then tag that commit with the matching version. For example, for version 1.3.0 run
+
+```sh
+git tag v1.3.0
+git push origin v1.3.0
+```
+
+The [release workflow](https://github.com/david-loe/Graycie/actions/workflows/release.yml) runs unit tests, checks the tag against the built APK metadata, signs and verifies the APK, then creates the GitHub release. If a signing secret is missing, add it and re-run the failed job. Debug builds need no secrets.
 
 ## Device setup
 
@@ -71,9 +106,9 @@ The active Home application is resolved with `RoleManager.ROLE_HOME` on API 29+ 
 ## Verification
 
 ```sh
-./gradlew lint testDebugUnitTest assembleDebug assembleRelease
+gradle lint testDebugUnitTest assembleDebug assembleRelease
 # With an emulator/device:
-./gradlew connectedDebugAndroidTest
+gradle connectedDebugAndroidTest
 ```
 
 See [docs/TESTING.md](docs/TESTING.md) for device scenarios, [SPEC.md](SPEC.md) for the source specification, and [slopdocs/README.md](slopdocs/README.md) for a feature-by-feature breakdown of the implemented app.

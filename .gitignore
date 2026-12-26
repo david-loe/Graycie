@@ -27,6 +27,8 @@ migrate_working_dir/
 .gradle/
 **/build/
 local.properties
+*.jks
+*.keystore
 captures/
 .externalNativeBuild/
 .cxx/

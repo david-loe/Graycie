@@ -1,0 +1,61 @@
+name: Publish release APK
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android
+
+      - name: Run unit tests and build unsigned release APK
+        run: gradle :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Check release version and APK alignment
+        run: |
+          cd app/build/outputs/apk/release
+          version=$(jq -er '.elements[0].versionName' output-metadata.json)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tag must match the app version (v$version)."
+            exit 1
+          fi
+          zipalign -c -P 16 4 app-release-unsigned.apk
+
+      - name: Sign and verify GitHub release APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for secret in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!secret}" ]]; then
+              echo "::error::Missing GitHub Actions secret $secret. See README.md for signing setup."
+              exit 1
+            fi
+          done
+
+          keystore=$(mktemp "$RUNNER_TEMP/graycie.XXXXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          apk="Graycie-$GITHUB_REF_NAME.apk"
+          apksigner sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          apksigner verify --print-certs "$apk"
+
+      - name: Publish APK on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "Graycie-$GITHUB_REF_NAME.apk" \
+            --verify-tag --title "Graycie $GITHUB_REF_NAME" --generate-notes
